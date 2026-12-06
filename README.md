@@ -1,8 +1,8 @@
 # RBI Desk · Agentic RAG
 
-RBI Desk is a local question-and-answer app for Reserve Bank of India publications. It searches a corpus of RBI circulars, notifications, Master Directions, FAQs, and legislation, then uses a local Ollama model to answer with links to the sources it used. The LangGraph workflow decides whether to retrieve documents, search the web for additional material, or return a model-generated reply for an unrelated question.
+RBI Desk is a local question-and-answer workflow for Reserve Bank of India publications. It searches a corpus of RBI circulars, notifications, Master Directions, FAQs, and legislation, then uses a local Ollama model to answer with links to the sources it used. The LangGraph workflow decides whether to retrieve documents, search the web for additional material, or return a model-generated reply for an unrelated question.
 
-The browser shows one exchange at a time. Each submission starts a fresh run, so a follow-up question should include the context it needs. Django serves the UI and invokes the agent in the same process. The app listens on loopback. The corpus downloader and the optional Tavily fallback make outbound requests.
+The corpus downloader and the optional Tavily fallback make outbound requests.
 
 ## Run locally
 
@@ -29,47 +29,17 @@ uv run --locked python download_rbi.py
 uv run --locked python ingestion.py
 ```
 
-You can reuse an existing `.chroma/` index on subsequent launches. Start Django and open [RBI Desk](http://127.0.0.1:8000/).
+You can reuse an existing `.chroma/` index on subsequent runs. Run the command-line example from the repository root.
 
 ```sh
-uv run --locked python backend/manage.py runserver 127.0.0.1:8000
+uv run --locked python main.py
 ```
 
-The first answer can take a few minutes while Ollama loads the models and the agent grades retrieved passages. The chat shows a loading indicator immediately and displays the complete answer when it is ready.
-
-## Example conversations
-
-These screenshots show the local app. Answers and sources can vary with the active index, model, and web results.
-
-### Ask a question
-
-The home screen accepts a typed question and offers examples you can edit before sending.
-
-![RBI Desk home screen with the question composer and three example topics](docs/screenshots/rbi-desk.png)
-
-### Ask about an RBI rule
-
-**Question.** What is meant by Remittance of Assets under RBI rules?
-
-![RBI Desk answering a question about Remittance of Assets and listing source links](docs/screenshots/rbi-remittance.png)
-
-### Ask about an RBI consumer scheme
-
-**Question.** How do I file a complaint under the RBI Integrated Ombudsman Scheme?
-
-![RBI Desk answering a question about the Integrated Ombudsman Scheme and listing source links](docs/screenshots/rbi-bank-complaint.png)
-
-### Ask an unrelated question
-
-**Question.** Can you suggest a recipe for chocolate cake?
-
-The scope classifier generates a brief reply inviting an RBI-related question. The agent skips retrieval and web search on this path, so the chat shows no sources.
-
-![RBI Desk redirecting a chocolate cake question to RBI topics](docs/screenshots/out-of-scope.png)
+The script runs a sample question and prints the graph state. Edit the question in `main.py` to try a different one. The first answer can take a few minutes while Ollama loads the models and the agent grades retrieved passages.
 
 ## Architecture
 
-The download and indexing commands prepare the local knowledge base. A chat request reads that index and runs the workflow inside Django.
+The download and indexing commands prepare the local knowledge base. `main.py` runs the workflow, which reads the index for RBI-related questions.
 
 ```mermaid
 flowchart TB
@@ -90,14 +60,13 @@ flowchart TB
     CHROMA[("Local Chroma<br/>.chroma/ · RBI_VECTOR_STORE")]
     MODEL["Ollama · qwen3:8b"]
     TAVILY["Tavily web search"]
-    UI["Browser · RBI Desk<br/>Current question, loading state, answer, and sources"]
+    CLI["main.py<br/>Run a sample question and print the graph state"]
 
     INDEX -->|"Embed new chunks in batches"| EMBED
     EMBED -->|"Chunk vectors"| INDEX
     INDEX -->|"Upsert IDs, vectors, text, and source URLs"| CHROMA
 
-    subgraph APP["2. Serve the chat and run the agent in one Django process"]
-        VIEW["Django views<br/>GET / renders the template<br/>POST /ask/ checks CSRF and validates the question"]
+    subgraph APP["2. Run the agent workflow"]
         SCOPE{"LangGraph<br/>Is the question RBI-related?"}
         RETRIEVE["Retrieve up to five similar chunks"]
         GRADE{"Grade each retrieved chunk for relevance"}
@@ -105,7 +74,6 @@ flowchart TB
         GENERATE["Generate a grounded answer and validate citations"]
         RESULT["Return answer and source URLs"]
 
-        VIEW -->|"Direct app.invoke call"| SCOPE
         SCOPE -->|"Unrelated · model-written reply"| RESULT
         SCOPE -->|"RBI-related"| RETRIEVE --> GRADE
         GRADE -->|"Any chunk rejected"| SEARCH --> GENERATE
@@ -113,9 +81,8 @@ flowchart TB
         GENERATE --> RESULT
     end
 
-    UI -->|"GET or POST with question"| VIEW
-    VIEW -->|"HTML template"| UI
-    RESULT -->|"JSON response"| UI
+    CLI -->|"Pass the question to app.invoke"| SCOPE
+    RESULT -->|"Final graph state"| CLI
     RETRIEVE <-->|"Embed the question"| EMBED
     RETRIEVE <-->|"Similarity query and matching chunks"| CHROMA
     SCOPE -.-> MODEL
@@ -136,7 +103,7 @@ flowchart TB
 | `websearch` | Uses Tavily to look up the question and appends up to three web results to the retained context, along with their URLs. |
 | `generate` | Uses the retained context to produce an answer. The prompt prefers RBI publications and official legislation. Citation validation keeps only URLs present in the supplied evidence. |
 
-The graph's final state carries the question, scope decision, generated text, cited URLs, web-search flag, and documents. The Django endpoint returns the user-facing fields as JSON, for example `{"answer": "...", "sources": ["https://www.rbi.org.in/..."]}`. It accepts a CSRF-protected form submission with a `question` field of up to 2,000 characters.
+The graph's final state carries the question, scope decision, generated text, cited URLs, web-search flag, and documents.
 
 ## Corpus and index
 
@@ -179,20 +146,17 @@ For routine updates, rerun the downloader and then the indexer against the exist
 | [`download_rbi.py`](download_rbi.py) | Publication discovery, downloads, text extraction, and reports. |
 | [`ingestion.py`](ingestion.py) | LangChain document loading, chunking, embedding, and Chroma access. |
 | [`AgenticWorkflow/`](AgenticWorkflow/) | Graph, shared state, prompts, and agent nodes. |
-| [`backend/core/`](backend/core/) | Django settings and root URL configuration. |
-| [`backend/agent_service/`](backend/agent_service/) | Chat views, routes, Django template, CSS, JavaScript, and tests. |
 | [`main.py`](main.py) | Command-line example that runs the graph against a sample question and prints the state. |
 | [`tests/`](tests/) | Agent tests for scope, chunking, and retrieval. |
 
-The downloaded corpus, index, local Django SQLite database, and `.env` are generated or configured locally and excluded from Git.
+The downloaded corpus, index, and `.env` are generated or configured locally and excluded from Git.
 
 ## Checks
 
-These commands run the Django checks and chat endpoint tests.
+Run the agent tests with the following command.
 
 ```sh
-uv run --locked python backend/manage.py check
-uv run --locked python backend/manage.py test agent_service
+uv run --locked pytest
 ```
 
-Run the agent tests with `uv run --locked pytest`. The live retrieval tests require Ollama and the populated Chroma index. To run the graph without Django, use `uv run --locked python main.py`.
+The live retrieval tests require Ollama and the populated Chroma index.

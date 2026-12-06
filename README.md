@@ -1,24 +1,25 @@
 # RBI Desk · Agentic RAG
 
-RBI Desk is a local question-and-answer workflow for Reserve Bank of India publications. It searches a corpus of RBI circulars, notifications, Master Directions, FAQs, and legislation, then uses a local Ollama model to answer with links to the sources it used. The LangGraph workflow decides whether to retrieve documents, search the web for additional material, or return a model-generated reply for an unrelated question.
+RBI Desk is a question-and-answer app for Reserve Bank of India publications. Ask a question in the browser or choose an example to get started. The LangGraph workflow searches a corpus of RBI circulars, notifications, Master Directions, FAQs, and legislation and uses Gemini to answer with links to the sources it used. It can also search the web for additional evidence or redirect an unrelated question.
 
 The corpus downloader and the optional Tavily fallback make outbound requests.
 
 ## Run locally
 
-Requirements are Python 3.13 or later, [uv](https://docs.astral.sh/uv/), and a running [Ollama](https://ollama.com/) instance. Building the corpus also requires Poppler's `pdftotext`. Install `pdftoppm`, Tesseract, and its English language data to extract scanned pages. On Debian and Ubuntu, those tools are in `poppler-utils`, `tesseract-ocr`, and `tesseract-ocr-eng`.
+Requirements are Python 3.13 or later, [uv](https://docs.astral.sh/uv/), Node.js 20.19+ or 22.12+ with npm, and a running [Ollama](https://ollama.com/) instance for embeddings. Building the corpus also requires Poppler's `pdftotext`. Install `pdftoppm`, Tesseract, and its English language data to extract scanned pages. On Debian and Ubuntu, those tools are in `poppler-utils`, `tesseract-ocr`, and `tesseract-ocr-eng`.
 
-Run the following commands from the repository root to install the locked dependencies and download the two models.
+Run the following commands from the repository root to install the locked dependencies and download the embedding model.
 
 ```sh
 uv sync --locked
-ollama pull qwen3:8b
 ollama pull qwen3-embedding:4b
+npm --prefix frontend ci
 ```
 
-If Ollama is stopped, run `ollama serve` in another terminal. Requests that take the web-search branch require `TAVILY_API_KEY` in the root `.env`.
+If Ollama is stopped, run `ollama serve` in another terminal. Set `GOOGLE_API_KEY` or `GEMINI_API_KEY` for Gemini. Requests that take the web-search branch also require `TAVILY_API_KEY`. Put keys in the repository-root `.env` file or export them in the backend environment.
 
 ```dotenv
+GOOGLE_API_KEY=your_key_here
 TAVILY_API_KEY=your_key_here
 ```
 
@@ -29,17 +30,33 @@ uv run --locked python download_rbi.py
 uv run --locked python ingestion.py
 ```
 
-You can reuse an existing `.chroma/` index on subsequent runs. Run the command-line example from the repository root.
+You can reuse an existing `.chroma/` index. For frontend development, start FastAPI and Vite from the repository root in separate terminals.
 
 ```sh
 uv run --locked python main.py
 ```
 
-The script runs a sample question and prints the graph state. Edit the question in `main.py` to try a different one. The first answer can take a few minutes while Ollama loads the models and the agent grades retrieved passages.
+```sh
+npm --prefix frontend run dev
+```
+
+Open [RBI Desk](http://localhost:5173). Vite forwards question requests to FastAPI on port 8000. Submitting clears the question field and shows the current agent step until the answer is ready. If a request fails and the field is empty, RBI Desk restores the question so you can retry.
+
+### Serve a production build
+
+Build the frontend before starting FastAPI. With the server credentials exported, run these commands from the repository root.
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run build
+uv run --locked uvicorn backend.api:Api --host 127.0.0.1 --port 8000
+```
+
+Open [RBI Desk](http://127.0.0.1:8000). If you keep credentials in a root `.env` file, add `--env-file .env` to the Uvicorn command. Deploy the Python app and the generated `frontend/dist/` directory together, along with access to the Chroma index and Ollama. FastAPI serves both the browser app and the API on the same origin.
 
 ## Architecture
 
-The download and indexing commands prepare the local knowledge base. `main.py` runs the workflow, which reads the index for RBI-related questions.
+The download and indexing commands prepare the local knowledge base. The React page sends each question to FastAPI, which runs the workflow and reads the index for RBI-related questions.
 
 ```mermaid
 flowchart TB
@@ -58,9 +75,10 @@ flowchart TB
 
     EMBED["Ollama · qwen3-embedding:4b"]
     CHROMA[("Local Chroma<br/>.chroma/ · RBI_VECTOR_STORE")]
-    MODEL["Ollama · qwen3:8b"]
+    MODEL["Gemini · gemini-3.5-flash-lite"]
     TAVILY["Tavily web search"]
-    CLI["main.py<br/>Run a sample question and print the graph state"]
+    UI["RBI Desk · React"]
+    API["FastAPI · POST /ask/stream"]
 
     INDEX -->|"Embed new chunks in batches"| EMBED
     EMBED -->|"Chunk vectors"| INDEX
@@ -68,7 +86,7 @@ flowchart TB
 
     subgraph APP["2. Run the agent workflow"]
         SCOPE{"LangGraph<br/>Is the question RBI-related?"}
-        RETRIEVE["Retrieve up to five similar chunks"]
+        RETRIEVE["Retrieve up to four similar chunks"]
         GRADE{"Grade each retrieved chunk for relevance"}
         SEARCH["Add web results to the retained evidence"]
         GENERATE["Generate a grounded answer and validate citations"]
@@ -81,8 +99,10 @@ flowchart TB
         GENERATE --> RESULT
     end
 
-    CLI -->|"Pass the question to app.invoke"| SCOPE
-    RESULT -->|"Final graph state"| CLI
+    UI -->|"Submit a question"| API
+    API -->|"Start the LangGraph run"| SCOPE
+    RESULT -->|"Answer and sources"| API
+    API -->|"Stream node progress and the final answer"| UI
     RETRIEVE <-->|"Embed the question"| EMBED
     RETRIEVE <-->|"Similarity query and matching chunks"| CHROMA
     SCOPE -.-> MODEL
@@ -98,12 +118,14 @@ flowchart TB
 | Node | What it does |
 | --- | --- |
 | `check_question_scope` | Classifies the question. For unrelated requests, the same model call writes a user-facing reply and the graph exits. |
-| `retrieve_node` | Embeds the question with the same model used for indexing and retrieves up to five similar chunks from Chroma. |
+| `retrieve_node` | Embeds the question with the same model used for indexing and retrieves up to four similar chunks from Chroma. |
 | `grade_documents` | Uses the chat model to grade each retrieved chunk, retains relevant evidence, and enables web search when any retrieved chunk is rejected. |
 | `websearch` | Uses Tavily to look up the question and appends up to three web results to the retained context, along with their URLs. |
 | `generate` | Uses the retained context to produce an answer. The prompt prefers RBI publications and official legislation. Citation validation keeps only URLs present in the supplied evidence. |
 
 The graph's final state carries the question, scope decision, generated text, cited URLs, web-search flag, and documents.
+
+The browser uses `POST /ask/stream?query=...`. The response is newline-delimited JSON with `node` events as steps start and a final `answer` or `error` event. API clients that only need the completed answer can use `POST /ask?query=...`.
 
 ## Corpus and index
 
@@ -146,7 +168,9 @@ For routine updates, rerun the downloader and then the indexer against the exist
 | [`download_rbi.py`](download_rbi.py) | Publication discovery, downloads, text extraction, and reports. |
 | [`ingestion.py`](ingestion.py) | LangChain document loading, chunking, embedding, and Chroma access. |
 | [`AgenticWorkflow/`](AgenticWorkflow/) | Graph, shared state, prompts, and agent nodes. |
-| [`main.py`](main.py) | Command-line example that runs the graph against a sample question and prints the state. |
+| [`frontend/`](frontend/) | React question-and-answer interface and Vite configuration. |
+| [`backend/api.py`](backend/api.py) | FastAPI question endpoint and production frontend serving. |
+| [`main.py`](main.py) | Starts the local FastAPI server. |
 | [`tests/`](tests/) | Agent tests for scope, chunking, and retrieval. |
 
 The downloaded corpus, index, and `.env` are generated or configured locally and excluded from Git.
@@ -159,4 +183,4 @@ Run the agent tests with the following command.
 uv run --locked pytest
 ```
 
-The live retrieval tests require Ollama and the populated Chroma index.
+The live retrieval tests require Ollama and the populated Chroma index. Export a Gemini API key in the shell before running the Python suite. To check that the frontend builds, run `npm --prefix frontend run build`.

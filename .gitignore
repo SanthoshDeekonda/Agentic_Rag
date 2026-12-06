@@ -9,6 +9,9 @@ wheels/
 # Virtual environments
 .venv
 
+# Frontend dependencies
+node_modules/
+
 # Environmental Variables
 .env
 

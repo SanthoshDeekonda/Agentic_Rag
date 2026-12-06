@@ -1,7 +1,8 @@
 from typing import Self
 
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_ollama import ChatOllama
+# from langchain_ollama import ChatOllama
+from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -45,5 +46,5 @@ prompt = ChatPromptTemplate.from_messages(
     ]
 )
 
-llm = ChatOllama(model="qwen3:8b", temperature=0)
+llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite")
 question_scope_classifier = prompt | llm.with_structured_output(QuestionScope)

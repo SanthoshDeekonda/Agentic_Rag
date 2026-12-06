@@ -1,10 +1,11 @@
 from typing import Literal
 
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_ollama import ChatOllama
+# from langchain_ollama import ChatOllama
+from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import BaseModel, Field
 
-llm = ChatOllama(model="qwen3:8b", temperature=0)
+llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite")
 
 
 class GradeDocuments(BaseModel):

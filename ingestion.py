@@ -117,7 +117,7 @@ def get_vector_retriever():
         collection_name=VECTOR_COLLECTION_NAME,
         persist_directory=DATABASE_PATH,
         embedding_function=Embeddings,
-    ).as_retriever(search_kwargs={"k": 5})
+    ).as_retriever(search_kwargs={"k": 4})
 
 
 if __name__ == "__main__":

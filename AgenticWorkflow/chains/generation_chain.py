@@ -1,5 +1,6 @@
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_ollama import ChatOllama
+# from langchain_ollama import ChatOllama
+from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import BaseModel, Field
 
 
@@ -10,7 +11,7 @@ class RBIAnswer(BaseModel):
     )
 
 
-llm = ChatOllama(model="qwen3:8b", temperature=0)
+llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite")
 
 prompt = ChatPromptTemplate.from_messages(
     [

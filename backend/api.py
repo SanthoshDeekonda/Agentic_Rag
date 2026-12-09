@@ -7,9 +7,27 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
+from fastapi.middleware.cors import CORSMiddleware
+
 from AgenticWorkflow.graph import app
 
-Api = FastAPI()
+Api = FastAPI(
+    title="RBI Backend",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "https://agentic-rag9865.web.app"
+    ],
+    allow_credentials=True,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
 FRONTEND_DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 logger = logging.getLogger(__name__)
 

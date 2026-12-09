@@ -54,6 +54,35 @@ uv run --locked uvicorn backend.api:Api --host 127.0.0.1 --port 8000
 
 Open [RBI Desk](http://127.0.0.1:8000). If you keep credentials in a root `.env` file, add `--env-file .env` to the Uvicorn command. Deploy the Python app and the generated `frontend/dist/` directory together, along with access to the Chroma index and Ollama. FastAPI serves both the browser app and the API on the same origin.
 
+## Run the backend with Docker
+
+Build from the repository root. The image includes the existing `.chroma/` index and `data/` corpus when present. Prepare them before building if you want the image to start with a populated index.
+
+```sh
+docker build -t rbi-desk-backend .
+```
+
+Start Ollama on the host and install `qwen3-embedding:4b` with `ollama pull qwen3-embedding:4b`. On Linux, use host networking to reach Ollama at its default loopback address. Docker reads `.env` at runtime to supply API credentials.
+
+```sh
+docker run --rm --network host --env-file .env rbi-desk-backend
+```
+
+On Docker Desktop, publish port 8000 and point the embedding client at the host.
+
+```sh
+docker run --rm -p 8000:8000 --env-file .env \
+  -e OLLAMA_HOST=http://host.docker.internal:11434 rbi-desk-backend
+```
+
+Open the [API docs](http://localhost:8000/docs) or call the backend directly.
+
+```sh
+curl -X POST 'http://localhost:8000/ask?query=What+is+the+RBI'
+```
+
+The image also supports `python download_rbi.py` and `python ingestion.py` as container commands. For runs that update the corpus or index, mount persistent storage at `/app/data` and `/app/.chroma` and use the same mounts when starting the API. Docker seeds new named volumes from the image contents at those paths.
+
 ## Architecture
 
 The download and indexing commands prepare the local knowledge base. The React page sends each question to FastAPI, which runs the workflow and reads the index for RBI-related questions.

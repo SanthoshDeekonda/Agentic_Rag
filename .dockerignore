@@ -1,0 +1,15 @@
+*
+!AgenticWorkflow/
+!backend/
+!main.py
+!ingestion.py
+!download_rbi.py
+!pyproject.toml
+!uv.lock
+!.chroma/
+!data/
+
+**/.env
+**/.env.*
+**/__pycache__
+**/*.pyc

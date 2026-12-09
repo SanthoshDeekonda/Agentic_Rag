@@ -1,5 +1,8 @@
 import { useRef, useState } from "react";
 
+const API_ORIGIN = import.meta.env.VITE_API_ORIGIN ??
+    (import.meta.env.DEV ? "" : `${window.location.protocol}//13.206.101.65`);
+
 const EXAMPLE_QUESTIONS = [
     "What is the RBI’s role?",
     "How do I file a complaint under the RBI Integrated Ombudsman Scheme?",
@@ -37,7 +40,7 @@ function getSourceLinks(sources) {
 
 async function askAgent(question, onNode) {
     const params = new URLSearchParams({ query: question });
-    const response = await fetch(`/ask/stream?${params}`, {
+    const response = await fetch(`${API_ORIGIN}/ask/stream?${params}`, {
         method: "POST",
         headers: { Accept: "application/x-ndjson" },
     });

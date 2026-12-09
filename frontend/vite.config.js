@@ -5,7 +5,7 @@ export default defineConfig({
     plugins: [react()],
     server: {
         proxy: {
-            "/ask": "http://127.0.0.1:8000",
+            "/ask": "http://3.109.143.253",
         },
     },
 });
